@@ -27,15 +27,28 @@ class WhatsappChannel
         /** @var WhatsappMessage $message */
         $message = $notification->toWhatsapp($notifiable);
 
-        // Resolve recipient: message override → routeNotificationForWhatsapp() → config default
-        $to = $message->getTo()
-            ?? $notifiable->routeNotificationFor('whatsapp', $notification)
-            ?? config('whatsapp.to');
+        // Resolve recipient: message override -> routeNotificationForWhatsapp() -> config default.
+        // Blank values (empty or whitespace only) count as unset and fall through to the next source.
+        $to = null;
 
-        if (empty($to)) {
+        foreach ([
+            fn () => $message->getTo(),
+            fn () => $notifiable->routeNotificationFor('whatsapp', $notification),
+            fn () => config('whatsapp.to'),
+        ] as $source) {
+            $candidate = $source();
+
+            if (is_scalar($candidate) && trim((string) $candidate) !== '') {
+                $to = trim((string) $candidate);
+
+                break;
+            }
+        }
+
+        if ($to === null) {
             throw WhatsappChannelException::missingRecipient();
         }
 
-        return $this->bot->sendMessage((string) $to, $message);
+        return $this->bot->sendMessage($to, $message);
     }
 }
