@@ -31,7 +31,7 @@ class WhatsappBot
     {
         $this->phoneNumberId  = $config['phone_number_id'] ?? '';
         $this->accessToken    = $config['access_token'] ?? '';
-        $this->apiUrl         = rtrim($config['api_url'] ?? 'https://graph.facebook.com/v20.0', '/');
+        $this->apiUrl         = rtrim($config['api_url'] ?? 'https://graph.facebook.com/v27.0', '/');
         $this->timeout        = (int) ($config['timeout'] ?? 30);
         $this->connectTimeout = (int) ($config['connect_timeout'] ?? 10);
         $retry                = $config['retry'] ?? [];
@@ -100,6 +100,7 @@ class WhatsappBot
 
         $payload = [
             'messaging_product' => 'whatsapp',
+            'recipient_type'    => 'individual',
             'to'                => $to,
             'type'              => 'template',
             'template'          => [
@@ -255,10 +256,15 @@ class WhatsappBot
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      *
+     * @throws WhatsappChannelException
      * @throws WhatsappApiException
      */
     public function request(string $method, string $endpoint, array $payload = []): array
     {
+        if (empty($this->accessToken)) {
+            throw WhatsappChannelException::missingToken();
+        }
+
         $attempt = 0;
 
         while (true) {
@@ -283,19 +289,27 @@ class WhatsappBot
             // Extract Meta error details
             $error       = $body['error'] ?? [];
             $errorCode   = (int) ($error['code'] ?? $response->status());
-            $description = (string) ($error['message'] ?? 'Unknown WhatsApp API error');
+            $description = $this->redactToken((string) ($error['message'] ?? 'Unknown WhatsApp API error'));
             $subCode     = isset($error['error_subcode']) ? (int) $error['error_subcode'] : null;
 
-            // Retry on rate limit (HTTP 429) up to $retryTimes additional attempts
-            if ($errorCode === 429 && $attempt < $this->retryTimes) {
+            // Retry on rate limit (HTTP 429 or codes 429/130429) up to $retryTimes additional attempts
+            if (($response->status() === 429 || in_array($errorCode, [429, 130429], true)) && $attempt < $this->retryTimes) {
                 usleep($this->retrySleepMs * 1_000);
                 $attempt++;
 
                 continue;
             }
 
-            throw new WhatsappApiException($description, $errorCode, $subCode);
+            throw new WhatsappApiException($description, $errorCode, $subCode, null, $response->status());
         }
+    }
+
+    /**
+     * Never let the access token appear in exception messages or logs.
+     */
+    protected function redactToken(string $text): string
+    {
+        return $this->accessToken !== '' ? str_replace($this->accessToken, '[REDACTED]', $text) : $text;
     }
 
     /**

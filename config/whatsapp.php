@@ -46,7 +46,7 @@ return [
     | Usually you don't need to change this.
     |
     */
-    'api_url' => env('WHATSAPP_API_URL', 'https://graph.facebook.com/v20.0'),
+    'api_url' => env('WHATSAPP_API_URL', 'https://graph.facebook.com/v27.0'),
 
     /*
     |--------------------------------------------------------------------------
