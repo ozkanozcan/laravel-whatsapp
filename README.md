@@ -6,6 +6,8 @@
 [![Laravel Version](https://img.shields.io/badge/laravel-10--13-red)](https://laravel.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+> A community package, not an official Laravel package.
+
 A clean, zero-dependency WhatsApp Business notification channel for **Laravel 10, 11, 12, and 13**.  
 Send text messages, approved templates, images, documents, audio, and video directly from your Laravel application via the [WhatsApp Business Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api).
 
@@ -287,7 +289,7 @@ Whatsapp::sendAudio('+905551234567', 'https://example.com/voice.mp3');
 Whatsapp::sendVideo('+905551234567', 'https://example.com/video.mp4', 'Product demo');
 
 // Raw API call
-Whatsapp::request('POST', 'https://graph.facebook.com/v20.0/PHONE_ID/messages', [
+Whatsapp::request('POST', 'https://graph.facebook.com/v27.0/PHONE_ID/messages', [
     'messaging_product' => 'whatsapp',
     'to'                => '+905551234567',
     'type'              => 'text',
@@ -456,7 +458,7 @@ After publishing the config (`php artisan vendor:publish --tag=whatsapp-config`)
 | `phone_number_id` | `''` | Phone Number ID from Meta Business Platform |
 | `access_token` | `''` | Permanent System User or temporary access token |
 | `to` | `''` | Default recipient phone number (E.164 format) |
-| `api_url` | Meta Graph API v20.0 | Override for custom API versions |
+| `api_url` | Meta Graph API v27.0 | Override for custom API versions |
 | `timeout` | `30` | HTTP read timeout (seconds) |
 | `connect_timeout` | `10` | HTTP connect timeout (seconds) |
 | `retry.times` | `3` | Retry count on HTTP 429 |
@@ -493,11 +495,11 @@ try {
         logger()->error('WhatsApp token is invalid. Regenerate from Meta Business Manager.');
 
     } elseif ($e->isInvalidPhoneNumber()) {
-        // Error 130472 — recipient number is not valid
+        // Error 131009 - parameter value (recipient number) is not valid
         logger()->warning('Invalid WhatsApp phone number.');
 
     } elseif ($e->isPhoneNumberNotOnWhatsapp()) {
-        // Error 131030 — number is valid but not registered on WhatsApp
+        // Error 131026 - message undeliverable (not on WhatsApp / outdated client); use isRecipientNotAllowed() for 131030 (test number allowed list)
         logger()->warning('Phone number is not on WhatsApp.');
 
     } elseif ($e->isOutsideMessageWindow()) {

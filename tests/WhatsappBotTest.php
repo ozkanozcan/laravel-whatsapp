@@ -21,7 +21,7 @@ class WhatsappBotTest extends TestCase
         $app['config']->set('whatsapp.phone_number_id', '1234567890');
         $app['config']->set('whatsapp.access_token', 'test_access_token');
         $app['config']->set('whatsapp.to', '');
-        $app['config']->set('whatsapp.api_url', 'https://graph.facebook.com/v20.0');
+        $app['config']->set('whatsapp.api_url', 'https://graph.facebook.com/v27.0');
         $app['config']->set('whatsapp.timeout', 30);
         $app['config']->set('whatsapp.connect_timeout', 10);
         $app['config']->set('whatsapp.retry.times', 0);
@@ -52,8 +52,8 @@ class WhatsappBotTest extends TestCase
     {
         $e429 = new WhatsappApiException('Too Many Requests', 429);
         $e401 = new WhatsappApiException('Unauthorized', 401);
-        $e130472 = new WhatsappApiException('Invalid phone number', 130472);
-        $e131030 = new WhatsappApiException('Not on WhatsApp', 131030);
+        $e130472 = new WhatsappApiException('Invalid phone number', 131009);
+        $e131030 = new WhatsappApiException('Not on WhatsApp', 131026);
         $e131047 = new WhatsappApiException('Outside window', 131047);
 
         $this->assertTrue($e429->isRateLimit());
@@ -110,5 +110,55 @@ class WhatsappBotTest extends TestCase
         $bot2 = $this->app->make(WhatsappBot::class);
 
         $this->assertSame($bot1, $bot2);
+    }
+
+    public function test_error_code_helper_semantics(): void
+    {
+        $this->assertTrue((new WhatsappApiException('x', 190))->isInvalidToken());
+        $this->assertTrue((new WhatsappApiException('x', 0, null, null, 401))->isInvalidToken());
+        foreach ([429, 130429, 80007, 4] as $code) {
+            $this->assertTrue((new WhatsappApiException('x', $code))->isRateLimit());
+        }
+        $this->assertTrue((new WhatsappApiException('x', 1, null, null, 429))->isRateLimit());
+        $this->assertTrue((new WhatsappApiException('x', 131030))->isRecipientNotAllowed());
+        $this->assertFalse((new WhatsappApiException('x', 131030))->isPhoneNumberNotOnWhatsapp());
+        $this->assertFalse((new WhatsappApiException('x', 130472))->isInvalidPhoneNumber());
+    }
+
+    public function test_send_template_includes_recipient_type(): void
+    {
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response(['messages' => [['id' => 'x']]], 200)]);
+        (new WhatsappBot(['access_token' => 't', 'phone_number_id' => '1']))->sendTemplate('+905551234567', 'hello');
+        \Illuminate\Support\Facades\Http::assertSent(fn ($r) => ($r['recipient_type'] ?? null) === 'individual');
+    }
+
+    public function test_raw_request_without_token_throws_channel_exception(): void
+    {
+        $this->expectException(WhatsappChannelException::class);
+        (new WhatsappBot(['access_token' => '']))->request('GET', 'https://graph.facebook.com/v27.0/x');
+    }
+
+    public function test_retries_on_http_429_and_code_130429(): void
+    {
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::sequence()
+            ->push(['error' => ['code' => 130429, 'message' => 'limit']], 400)
+            ->push([], 429)
+            ->push(['ok' => true], 200)]);
+        $bot = new WhatsappBot(['access_token' => 't', 'phone_number_id' => '1', 'retry' => ['times' => 3, 'sleep_ms' => 0]]);
+        $this->assertSame(['ok' => true], $bot->request('POST', 'https://graph.facebook.com/v27.0/1/messages'));
+    }
+
+    public function test_token_is_redacted_from_exception_message(): void
+    {
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response(
+            ['error' => ['code' => 190, 'message' => 'Invalid token SECRET123 here']], 401)]);
+        $bot = new WhatsappBot(['access_token' => 'SECRET123', 'phone_number_id' => '1']);
+        try {
+            $bot->request('GET', 'https://graph.facebook.com/v27.0/x');
+            $this->fail('expected exception');
+        } catch (WhatsappApiException $e) {
+            $this->assertStringNotContainsString('SECRET123', $e->getMessage());
+            $this->assertTrue($e->isInvalidToken());
+        }
     }
 }

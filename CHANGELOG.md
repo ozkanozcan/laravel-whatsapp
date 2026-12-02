@@ -11,6 +11,25 @@ This project adheres to [Semantic Versioning](https://semver.org/) and
 
 ---
 
+## [1.2.0] - 2026-12-02
+
+### Changed (behavior fix)
+- `WhatsappApiException` helper semantics corrected against Meta's error-code reference. Method names are unchanged, but the codes they match differ:
+  - `isInvalidPhoneNumber()` now matches 131009 (parameter value not valid); it used to match 130472, which is a marketing-experiment code.
+  - `isPhoneNumberNotOnWhatsapp()` now matches 131026 (message undeliverable); it used to match 131030.
+  - New `isRecipientNotAllowed()` matches 131030 (recipient not in the allowed list of a test number).
+- Default Graph API version raised from v20.0 to v27.0 (the version used in Meta's current Cloud API examples). Still overridable with `WHATSAPP_API_URL`.
+
+### Fixed
+- `isInvalidToken()` also matches Meta OAuth error code 190 (not only 401).
+- `isRateLimit()` also matches 130429, 80007, 4 and HTTP 429. The exception now carries the HTTP status (`getHttpStatus()`).
+- Retry on rate limit now fires on HTTP 429 or error codes 429/130429.
+- `sendTemplate()` payload now includes `"recipient_type": "individual"`.
+- `request()` now throws `WhatsappChannelException::missingToken()` when the access token is empty.
+- The access token is redacted from API error messages so it cannot leak into exceptions or logs.
+
+---
+
 ## [1.1.1] — 2026-08-11
 
 ### Fixed
