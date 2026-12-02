@@ -7,7 +7,7 @@ This project adheres to [Semantic Versioning](https://semver.org/) and
 
 ---
 
-## [Unreleased]
+## [1.2.2] - 2026-12-02
 
 ### Fixed
 - `WhatsappChannel` treats a blank recipient (empty or whitespace only) from the message, the notifiable route or `whatsapp.to` as unset and falls through to the next source, instead of failing on an empty message override or route. The resolved number is trimmed.
