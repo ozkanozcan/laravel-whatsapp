@@ -7,6 +7,26 @@ This project adheres to [Semantic Versioning](https://semver.org/) and
 
 ---
 
+## [1.3.0] - 2026-12-02
+
+### Added
+- Webhooks for the WhatsApp Cloud API. Everything is opt-in and additive; nothing changes unless you call `WhatsappWebhook::routes()`.
+  - `WhatsappWebhook::routes($uri = 'whatsapp/webhook', $middleware = [])` registers the GET verification handshake and the POST notification endpoint. Routes are never registered automatically. The POST route skips the CSRF check.
+  - GET handshake: `hub.mode=subscribe` and `hub.verify_token` (compared in constant time with `hash_equals`) answer `200` with `hub.challenge` as plain text; a wrong token answers `403`, a malformed request `400`.
+  - `Http\Middleware\VerifyWhatsappSignature`: checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app secret, `hash_equals`). Bad or missing signature `401`, body above `whatsapp.webhook.max_bytes` `413`.
+  - POST answers `400` for a body that is not a JSON object and `200` otherwise, after dispatching `Events\WhatsappWebhookReceived`, `Events\WhatsappMessageReceived` (per inbound message) and `Events\WhatsappStatusUpdated` (per delivery update).
+  - Typed, readonly notification objects in the `Webhook` namespace: `WebhookNotification`, `Entry`, `Change`, `Value`, `Metadata`, `Contact`, `Message` (text, image, document, audio, video, sticker, location, button, interactive `button_reply` / `list_reply`, reaction, context), `Status` (sent, delivered, read, failed with `conversation`, `pricing`, `errors`), `WebhookError`, plus the flattened `InboundMessage` and `StatusUpdate` from `WebhookNotification::messages()` and `statuses()`.
+  - `Status::exception()` / `WebhookError::toException()` return a failed status as a `WhatsappApiException`, so the existing helpers (`isOutsideMessageWindow()`, ...) work on webhook errors.
+  - `WhatsappWebhook::verifyChallenge()`, `verifySignature()`, `parse()` and `sign()` for custom controllers and tests; `Exceptions\WhatsappWebhookException` with `getReason()` and `getStatusCode()`.
+  - Config keys `whatsapp.webhook.verify_token` (`WHATSAPP_VERIFY_TOKEN`), `whatsapp.webhook.app_secret` (`WHATSAPP_APP_SECRET`) and `whatsapp.webhook.max_bytes` (`WHATSAPP_WEBHOOK_MAX_BYTES`, default 4 MiB). An empty verify token or app secret refuses the request with `500`; the secrets are never logged.
+- `WhatsappBot::markAsRead($messageId)` (also on the facade): marks an inbound message as read. A blank id throws `WhatsappChannelException`.
+- `fixtures/webhooks/*.json`, notification bodies shared with the Rust crate `laravel-whatsapp`, and tests for the handshake, signatures, every message type, statuses, event dispatch and `markAsRead`.
+
+### Changed
+- `illuminate/contracts` and `illuminate/routing` are now listed in `require` (both are part of every Laravel installation).
+
+---
+
 ## [1.2.2] - 2026-12-02
 
 ### Fixed

@@ -42,6 +42,14 @@ class WhatsappChannelException extends RuntimeException
     }
 
     /**
+     * Thrown when markAsRead() is called without a message id.
+     */
+    public static function missingMessageId(): self
+    {
+        return new self('A WhatsApp message id is required to mark a message as read.');
+    }
+
+    /**
      * Thrown when the notifiable does not implement the routing method.
      */
     public static function invalidNotifiable(string $class): self

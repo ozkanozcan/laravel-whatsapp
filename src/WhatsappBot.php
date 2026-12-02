@@ -249,6 +249,36 @@ class WhatsappBot
     }
 
     /**
+     * Mark an inbound message as read, which shows the blue ticks to the customer.
+     *
+     * @param  string  $messageId  The id of the received message (wamid...), from the webhook
+     * @return array<string, mixed>
+     *
+     * @throws WhatsappChannelException
+     * @throws WhatsappApiException
+     */
+    public function markAsRead(string $messageId): array
+    {
+        $this->guardCredentials();
+
+        $messageId = trim($messageId);
+
+        if ($messageId === '') {
+            throw WhatsappChannelException::missingMessageId();
+        }
+
+        if ($this->logging) {
+            Log::debug('[LaravelWhatsapp] Marking message as read', ['message_id' => $messageId]);
+        }
+
+        return $this->request('POST', $this->messagesEndpoint(), [
+            'messaging_product' => 'whatsapp',
+            'status'            => 'read',
+            'message_id'        => $messageId,
+        ]);
+    }
+
+    /**
      * Make a raw HTTP request to any Meta Graph API endpoint.
      *
      * @param  string  $method    HTTP method: 'POST' or 'GET'

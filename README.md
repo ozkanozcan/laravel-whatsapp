@@ -10,6 +10,7 @@
 
 A clean, zero-dependency WhatsApp Business notification channel for **Laravel 10, 11, 12, and 13**.  
 Send text messages, approved templates, images, documents, audio, and video directly from your Laravel application via the [WhatsApp Business Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api).
+Receive inbound messages and delivery statuses through verified [webhooks](#webhooks) that dispatch Laravel events.
 
 ---
 
@@ -26,6 +27,7 @@ Send text messages, approved templates, images, documents, audio, and video dire
 - [WhatsappMessage Reference](#whatsappmessage-reference)
 - [Template Messages](#template-messages)
 - [Media Messages](#media-messages)
+- [Webhooks](#webhooks)
 - [Artisan Command](#artisan-command)
 - [Language Files](#language-files)
 - [Configuration Reference](#configuration-reference)
@@ -403,6 +405,161 @@ Whatsapp::sendVideo('+905551234567', 'https://example.com/video.mp4', 'Product w
 
 ---
 
+## Webhooks
+
+Meta posts inbound messages and delivery statuses (sent, delivered, read, failed) to a URL you register in the app
+dashboard, after a GET handshake with a verify token of your choice. The package verifies both requests, parses the
+notification into typed, readonly objects and dispatches Laravel events. It never registers routes on its own.
+
+### 1. Configure the secrets
+
+```env
+WHATSAPP_VERIFY_TOKEN=any-long-random-string-you-choose
+WHATSAPP_APP_SECRET=your-meta-app-secret
+```
+
+- `WHATSAPP_VERIFY_TOKEN`: the string you type as "Verify token" under WhatsApp > Configuration in the Meta app dashboard.
+- `WHATSAPP_APP_SECRET`: the App Secret under App settings > Basic. Meta signs every notification with it.
+
+Keep both in `.env` only. The package never logs them, and while one is empty the matching request is refused (HTTP 500), never accepted.
+
+### 2. Register the routes
+
+```php
+// routes/api.php  ->  https://your-app.com/api/whatsapp/webhook
+use OzkanOzcan\LaravelWhatsapp\WhatsappWebhook;
+
+WhatsappWebhook::routes();
+
+// or with your own path and extra middleware for both routes
+WhatsappWebhook::routes('hooks/whatsapp', ['throttle:120,1']);
+```
+
+This mounts two routes (`whatsapp.webhook.verify` and `whatsapp.webhook.receive`). The POST route skips Laravel's CSRF
+check, so `routes/web.php` works too; the signature is the authentication. Enter the URL as "Callback URL" in the Meta
+dashboard and subscribe to the `messages` field.
+
+| Request | Answer |
+|---|---|
+| `GET` with `hub.mode=subscribe`, the right `hub.verify_token` and a `hub.challenge` | `200`, the challenge as plain text |
+| `GET` with a wrong or missing token | `403` |
+| `GET` that is not a subscribe request or has no challenge | `400` |
+| `POST` with a valid `X-Hub-Signature-256` | `200` after the events were dispatched |
+| `POST` with a missing, malformed or wrong signature | `401` |
+| `POST` with a valid signature but a body that is not a JSON object | `400` |
+| `POST` larger than `whatsapp.webhook.max_bytes` (default 4 MiB) | `413` |
+| Verify token (GET) or app secret (POST) not configured | `500` |
+
+The signature is an HMAC-SHA256 of the **raw** request body with the app secret, compared with `hash_equals`.
+
+### 3. Listen to the events
+
+| Event | Property | Dispatched |
+|---|---|---|
+| `Events\WhatsappWebhookReceived` | `$webhook` (`Webhook\WebhookNotification`) | once per notification, first |
+| `Events\WhatsappMessageReceived` | `$message` (`Webhook\InboundMessage`) | once per inbound message |
+| `Events\WhatsappStatusUpdated` | `$status` (`Webhook\StatusUpdate`) | once per delivery update |
+
+```php
+use Illuminate\Support\Facades\Event;
+use OzkanOzcan\LaravelWhatsapp\Events\WhatsappMessageReceived;
+use OzkanOzcan\LaravelWhatsapp\Events\WhatsappStatusUpdated;
+use OzkanOzcan\LaravelWhatsapp\WhatsappFacade as Whatsapp;
+
+// In a service provider's boot() method, or use listener classes.
+Event::listen(function (WhatsappMessageReceived $event) {
+    $message = $event->message;
+
+    logger()->info('WhatsApp message', [
+        'from' => $message->from,          // sender's phone number (WhatsApp id)
+        'name' => $message->contactName,   // profile name, '' when unknown
+        'type' => $message->type,          // text, image, location, interactive, ...
+        'text' => $message->content(),     // body, caption, button text or chosen reply title
+    ]);
+
+    Whatsapp::markAsRead($message->id);    // blue ticks
+});
+
+Event::listen(function (WhatsappStatusUpdated $event) {
+    $status = $event->status;
+
+    if ($status->isFailed()) {
+        // The same exception class the send methods throw, returned instead of thrown.
+        $error = $status->exception();
+
+        logger()->warning("WhatsApp message {$status->id} failed", [
+            'code'           => $error?->getWhatsappErrorCode(),
+            'outside_window' => $error?->isOutsideMessageWindow(),
+        ]);
+    }
+});
+```
+
+Meta retries a notification that is not answered with `200` within a few seconds. Keep listeners short or make them
+queued (`ShouldQueue`). An exception thrown by a synchronous listener answers `500`, so Meta delivers the notification again.
+
+### Notification objects
+
+All objects live in `OzkanOzcan\LaravelWhatsapp\Webhook`, are readonly and ignore unknown fields, so new Meta fields never break parsing.
+
+| Object | Properties and helpers |
+|---|---|
+| `WebhookNotification` | `object`, `entries` > `Entry` (`id`, `changes`) > `Change` (`field`, `value`); `messages()` and `statuses()` return every message or status of the notification, flattened |
+| `Value` | `messagingProduct`, `metadata` (`displayPhoneNumber`, `phoneNumberId`), `contacts` (`waId`, `name`), `messages`, `statuses`, `errors` |
+| `Message` | `id`, `from`, `timestamp`, `type`, `text`, `image`, `document`, `audio`, `video`, `sticker`, `location`, `button`, `interactive`, `reaction`, `context`, `errors`, `raw`; `content()`, `media()`, `time()` |
+| `InboundMessage` | a `Message` plus `phoneNumberId`, `displayPhoneNumber`, `contactName` |
+| `Media` | `id`, `mimeType`, `sha256`, `caption`, `filename`, `voice`, `animated` |
+| `Location` | `latitude`, `longitude`, `name`, `address` |
+| `Button` | `payload`, `text` (quick reply button of a template) |
+| `Interactive` | `type` (`button_reply` or `list_reply`), `buttonReply`, `listReply` (`id`, `title`, `description`); `reply()` |
+| `Reaction` | `messageId`, `emoji` (empty when the reaction was removed) |
+| `Context` | `id`, `from`, `forwarded`, `frequentlyForwarded` |
+| `Status` | `id`, `status`, `timestamp`, `recipientId`, `conversation`, `pricing`, `errors`, `raw`; `isSent()`, `isDelivered()`, `isRead()`, `isFailed()`, `error()`, `exception()`, `time()` |
+| `StatusUpdate` | a `Status` plus `phoneNumberId`, `displayPhoneNumber` |
+| `WebhookError` | `code`, `title`, `message`, `details`, `href`; `description()`, `toException()` |
+
+Message types without a typed property (`order`, `contacts`, `system`, ...) are still delivered; read them from `$message->raw`.
+Media is delivered as an id: download it through the Graph API media endpoint with `Whatsapp::request()`.
+
+### Mark as read
+
+```php
+Whatsapp::markAsRead($message->id); // POST /{phone-number-id}/messages with status "read"
+```
+
+### Using the pieces yourself
+
+If you prefer your own controller, the building blocks are public:
+
+```php
+use OzkanOzcan\LaravelWhatsapp\Exceptions\WhatsappWebhookException;
+use OzkanOzcan\LaravelWhatsapp\Http\Middleware\VerifyWhatsappSignature;
+use OzkanOzcan\LaravelWhatsapp\WhatsappWebhook;
+
+// Only the signature check, as a middleware on your own route:
+Route::post('my/webhook', MyWebhookController::class)->middleware(VerifyWhatsappSignature::class);
+
+// Or everything by hand:
+try {
+    // GET: return $challenge as plain text
+    $challenge = WhatsappWebhook::verifyChallenge($request->query->all(), config('whatsapp.webhook.verify_token'));
+
+    // POST: verify first, then parse the same string
+    WhatsappWebhook::verifySignature(
+        $request->getContent(), // the raw body, before any decoding
+        $request->header(WhatsappWebhook::SIGNATURE_HEADER),
+        config('whatsapp.webhook.app_secret')
+    );
+    $webhook = WhatsappWebhook::parse($request->getContent());
+} catch (WhatsappWebhookException $e) {
+    return response($e->getReason(), $e->getStatusCode());
+}
+```
+
+In your application tests, sign a body the way Meta does with `WhatsappWebhook::sign($body, $appSecret)` and send it in the `X-Hub-Signature-256` header.
+
+---
+
 ## Artisan Command
 
 Test your WhatsApp configuration without writing any code:
@@ -465,6 +622,9 @@ After publishing the config (`php artisan vendor:publish --tag=whatsapp-config`)
 | `retry.sleep_ms` | `1000` | Delay between retries (ms) |
 | `proxy` | `null` | HTTP proxy URL |
 | `logging` | `false` | Log every sent message |
+| `webhook.verify_token` | `''` | Verify token of the webhook handshake (`WHATSAPP_VERIFY_TOKEN`) |
+| `webhook.app_secret` | `''` | Meta App Secret that signs notifications (`WHATSAPP_APP_SECRET`) |
+| `webhook.max_bytes` | `4194304` | Largest webhook body accepted (`WHATSAPP_WEBHOOK_MAX_BYTES`) |
 
 ---
 
@@ -524,6 +684,7 @@ vendor/bin/phpunit
 
 The PHP and Rust ([`laravel-whatsapp`](https://crates.io/crates/laravel-whatsapp)) versions share `fixtures/whatsapp.json`
 (request URLs, payloads, recipient resolution, error helpers, retries, token redaction), and both test suites run every case in it.
+The webhook notification bodies in `fixtures/webhooks/` are shared the same way.
 
 In your own application tests, you can mock `WhatsappBot` to avoid real API calls:
 
