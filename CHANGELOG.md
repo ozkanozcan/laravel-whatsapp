@@ -11,6 +11,12 @@ This project adheres to [Semantic Versioning](https://semver.org/) and
 
 ---
 
+## [1.2.1] - 2026-12-02
+
+### Fixed
+
+- Require `guzzlehttp/guzzle`: the Laravel HTTP client needs it, and Laravel 10 does not install it by default.
+
 ## [1.2.0] - 2026-12-02
 
 ### Changed (behavior fix)
