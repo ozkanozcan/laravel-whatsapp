@@ -522,6 +522,9 @@ composer install
 vendor/bin/phpunit
 ```
 
+The PHP and Rust ([`laravel-whatsapp`](https://crates.io/crates/laravel-whatsapp)) versions share `fixtures/whatsapp.json`
+(request URLs, payloads, recipient resolution, error helpers, retries, token redaction), and both test suites run every case in it.
+
 In your own application tests, you can mock `WhatsappBot` to avoid real API calls:
 
 ```php

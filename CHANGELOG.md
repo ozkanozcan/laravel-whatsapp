@@ -9,6 +9,12 @@ This project adheres to [Semantic Versioning](https://semver.org/) and
 
 ## [Unreleased]
 
+### Fixed
+- `WhatsappChannel` treats a blank recipient (empty or whitespace only) from the message, the notifiable route or `whatsapp.to` as unset and falls through to the next source, instead of failing on an empty message override or route. The resolved number is trimmed.
+
+### Added
+- `fixtures/whatsapp.json`, shared with the Rust crate `laravel-whatsapp`, and `tests/FixturesTest.php` that runs every case in it (request URLs, payloads, recipients, error helpers, retries, token redaction, credential checks).
+
 ---
 
 ## [1.2.1] - 2026-12-02
