@@ -100,4 +100,28 @@ return [
     |
     */
     'logging' => env('WHATSAPP_LOGGING', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Webhooks (optional)
+    |--------------------------------------------------------------------------
+    |
+    | Only used when you register the webhook routes yourself with
+    | \OzkanOzcan\LaravelWhatsapp\WhatsappWebhook::routes().
+    |
+    | verify_token: the string you typed as "Verify token" in the Meta app
+    |   dashboard (WhatsApp > Configuration). Answers the GET handshake.
+    | app_secret: the App Secret of the Meta app (App settings > Basic). Meta
+    |   signs every notification with it (X-Hub-Signature-256).
+    | max_bytes: the largest notification body accepted (default 4 MiB).
+    |
+    | While a value is empty the matching request is refused, never accepted.
+    | Keep both secrets in .env; the package never logs them.
+    |
+    */
+    'webhook' => [
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN', ''),
+        'app_secret'   => env('WHATSAPP_APP_SECRET', ''),
+        'max_bytes'    => env('WHATSAPP_WEBHOOK_MAX_BYTES', 4194304),
+    ],
 ];
